@@ -473,14 +473,14 @@ impl Look {
         let ((w, h), b) = (self.size(), self.window.bounds);
         let (x, y) = (f64::from(x), f64::from(y));
         let inside = x >= 0.0 && y >= 0.0 && x < w && y < h;
-        inside.then(|| (b.x + x * b.w / w, b.y + y * b.h / h))
+        inside.then_some((b.x + x * b.w / w, b.y + y * b.h / h))
     }
 
     /// A point of the screen, in the picture. None outside the window.
     pub fn to_picture(&self, x: f64, y: f64) -> Option<(f64, f64)> {
         let ((w, h), b) = (self.size(), self.window.bounds);
         let inside = x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
-        inside.then(|| ((x - b.x) * w / b.w, (y - b.y) * h / b.h))
+        inside.then_some(((x - b.x) * w / b.w, (y - b.y) * h / b.h))
     }
 
     /// Screen units per picture pixel.

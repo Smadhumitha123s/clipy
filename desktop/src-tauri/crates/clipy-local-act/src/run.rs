@@ -330,8 +330,8 @@ impl Run {
     async fn body(&mut self) -> Result<Infallible, End> {
         let focus = self.config.focus.clone();
         alive(self.desk.choose(focus.as_ref()).await)?;
-        let commands = Some(&self.task)
-            .filter(|_| self.config.mode != Mode::Guide)
+        let commands = (self.config.mode != Mode::Guide)
+            .then_some(&self.task)
             .and_then(|task| crate::instant::instant(task));
         self.begin().await;
         self.system().await?;

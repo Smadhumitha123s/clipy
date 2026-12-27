@@ -278,16 +278,35 @@ fn validate_reveal_file(path: &Path) -> std::io::Result<()> {
     }
 }
 
+#[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn prepare_reveal_path(
+    path: &Path,
+    roots: &[PathBuf],
+    exports: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let canonical = std::fs::canonicalize(path).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+            crate::i18n::t("errors.recordingFileMissing")
+        }
+        _ => crate::i18n::t("errors.revealRecordingFileFailed"),
+    })?;
+    if !is_allowed_reveal_path(&canonical, roots, exports) {
+        tracing::warn!(?canonical, "refused to reveal path outside recordings and exports");
+        return Err(crate::i18n::t("errors.revealRecordingFileFailed"));
+    }
+    validate_reveal_file(&canonical).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+            crate::i18n::t("errors.recordingFileMissing")
+        }
+        _ => crate::i18n::t("errors.revealRecordingFileFailed"),
+    })?;
+    Ok(canonical)
+}
+
 #[tauri::command]
 pub fn reveal_local_recording_file(app: AppHandle, path: PathBuf) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     let path = {
-        let canonical = std::fs::canonicalize(&path).map_err(|err| match err.kind() {
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
-                crate::i18n::t("errors.recordingFileMissing")
-            }
-            _ => crate::i18n::t("errors.revealRecordingFileFailed"),
-        })?;
         let roots: Vec<PathBuf> = crate::recordings_location::local_roots(&app)
             .into_iter()
             .filter_map(|root| root.canonicalize().ok())
@@ -298,17 +317,7 @@ pub fn reveal_local_recording_file(app: AppHandle, path: PathBuf) -> Result<(), 
             .iter()
             .cloned()
             .collect();
-        if !is_allowed_reveal_path(&canonical, &roots, &exports) {
-            tracing::warn!(?canonical, "refused to reveal path outside recordings and exports");
-            return Err(crate::i18n::t("errors.revealRecordingFileFailed"));
-        }
-        validate_reveal_file(&canonical).map_err(|err| match err.kind() {
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
-                crate::i18n::t("errors.recordingFileMissing")
-            }
-            _ => crate::i18n::t("errors.revealRecordingFileFailed"),
-        })?;
-        canonical
+        prepare_reveal_path(&path, &roots, &exports)?
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = app;
@@ -403,7 +412,7 @@ mod tests {
         );
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         assert_eq!(
-            reveal_local_recording_file(path),
+            prepare_reveal_path(&path, &[], &[]),
             Err(crate::i18n::t("errors.recordingFileMissing"))
         );
     }
