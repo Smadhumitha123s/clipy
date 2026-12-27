@@ -266,10 +266,11 @@ impl<'a> Builder<'a> {
             }
             Event::Text(text) => {
                 if self.in_code_block {
-                    let mut lines = text.split('\n').peekable();
+                    let trimmed = text.strip_suffix('\n').unwrap_or(&text);
+                    let mut lines = trimmed.split('\n').peekable();
                     while let Some(line) = lines.next() {
                         self.text(line, true);
-                        if lines.peek().is_some_and(|next| !next.is_empty()) {
+                        if lines.peek().is_some() {
                             self.line_break();
                         }
                     }
@@ -445,5 +446,16 @@ mod tests {
         assert!(doc[first..].contains("First"));
         assert!(doc.find("First").unwrap() < doc.find("More about it.").unwrap());
         assert!(doc.contains(">2.\t<"));
+    }
+
+    #[test]
+    fn code_blocks_preserve_blank_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("code.docx");
+        write_docx("```\nline 1\n\nline 2\n```\n", "t", &|_| None, &dest).unwrap();
+        let doc = read_entry(&dest, "word/document.xml");
+        assert!(doc.contains("line 1"));
+        assert!(doc.contains("line 2"));
+        assert_eq!(doc.matches("<w:br/>").count(), 2);
     }
 }

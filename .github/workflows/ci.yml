@@ -124,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [clipy-local-edition, clipy-local-meetings, clipy-local-moments, clipy-local-stt]
+        crate: [clipy-local-act, clipy-local-edition, clipy-local-meetings, clipy-local-moments, clipy-local-stt]
     defaults:
       run:
         working-directory: desktop/src-tauri/crates/${{ matrix.crate }}
@@ -260,6 +260,7 @@ jobs:
 
       - name: Local crates
         run: |
+          (cd src-tauri/crates/clipy-local-act && cargo test --locked)
           (cd src-tauri/crates/clipy-local-edition && cargo test --locked)
           (cd src-tauri/crates/clipy-local-meetings && cargo test --locked)
           (cd src-tauri/crates/clipy-local-moments && cargo test --locked)
@@ -375,6 +376,7 @@ jobs:
 
       - name: Local crates
         run: |
+          (cd src-tauri/crates/clipy-local-act && cargo test --locked)
           (cd src-tauri/crates/clipy-local-edition && cargo test --locked)
           (cd src-tauri/crates/clipy-local-meetings && cargo test --locked)
           (cd src-tauri/crates/clipy-local-moments && cargo test --locked)
@@ -484,6 +486,10 @@ jobs:
           # The test executables run outside the bundle. ffprobe is already on PATH.
           $env:PATH = "$PWD\ffmpeg-bin;$PWD\sherpa-bin;$env:PATH"
           cargo test --locked --lib --bins
+
+      - name: Test clipy-local-act
+        working-directory: desktop/src-tauri/crates/clipy-local-act
+        run: cargo test --locked
 
       - name: Test clipy-local-edition
         working-directory: desktop/src-tauri/crates/clipy-local-edition

@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { ON_SCREEN_IS_EVIDENCE } from './cloud'
-import { clock as format, splitCommand } from './register'
+import { clock as format, loginShells, splitCommand } from './register'
 import { confirmationCode } from './signin'
 import { nameFromFind, nameFromInfo, pickDisplay } from './display'
 
@@ -1222,4 +1222,12 @@ test('starting a session asks for the band to be drawn, then again while the vie
   await clock.advance(32_000)
   expect(redraws.length).toBe(5)
   expect(redraws.every(r => r === 'ui.render')).toBe(true)
+})
+
+test('loginShells does not assume /bin/zsh first on Linux', () => {
+  expect(loginShells('macos', '/bin/bash')).toEqual(['/bin/zsh', '/bin/bash', '/bin/sh'])
+  expect(loginShells('linux', '/usr/bin/fish')).toEqual(['/usr/bin/fish', '/bin/bash', '/bin/sh', '/bin/zsh'])
+  expect(loginShells('linux', undefined)).toEqual(['/bin/bash', '/bin/sh', '/bin/zsh'])
+  expect(loginShells('linux', '/bin/bash')).toEqual(['/bin/bash', '/bin/sh', '/bin/zsh'])
+  expect(loginShells('linux', 'relative-shell')).toEqual(['/bin/bash', '/bin/sh', '/bin/zsh'])
 })

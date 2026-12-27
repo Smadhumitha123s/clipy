@@ -168,11 +168,13 @@ The app's Rust tests need each OS's native setup: `bash scripts/test-rust.sh
 packages in [desktop/README.md](desktop/README.md#linux), stage the sherpa-onnx
 archive and run `cargo test --locked --lib` with an X display named in
 `CLIPY_X11_TEST_DISPLAY` (Xvfb works); the steps are under "Test it" there.
-The three crates in
+The five crates in
 `desktop/src-tauri/crates/` run on their own, as CI runs them:
 
 ```bash
+(cd src-tauri/crates/clipy-local-act && cargo test --locked)
 (cd src-tauri/crates/clipy-local-edition && cargo test --locked)
+(cd src-tauri/crates/clipy-local-meetings && cargo test --locked)
 (cd src-tauri/crates/clipy-local-moments && cargo test --locked)
 (cd src-tauri/crates/clipy-local-stt && cargo test --locked --no-default-features)
 ```

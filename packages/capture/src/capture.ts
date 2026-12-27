@@ -189,7 +189,8 @@ interface FfmpegFeatures {
 const encoderCache = new Map<string, FfmpegFeatures>();
 
 async function ffmpegFeatures(ffmpeg: string, platform: Platform, env: NodeJS.ProcessEnv): Promise<FfmpegFeatures> {
-  const cached = encoderCache.get(ffmpeg);
+  const key = `${platform}\0${ffmpeg}`;
+  const cached = encoderCache.get(key);
   if (cached) return cached;
   const [encoders, devices, amixHelp, version] = await Promise.all([
     realRunner(ffmpeg, ["-hide_banner", "-encoders"], env),
@@ -203,7 +204,7 @@ async function ffmpegFeatures(ffmpeg: string, platform: Platform, env: NodeJS.Pr
     amixNormalize: amixHelp.status === 0 && supportsAmixNormalize(amixHelp.stdout + amixHelp.stderr),
     inputThreadQueue: inputThreadQueue(parseFfmpegMajorVersion(version.stdout + version.stderr)),
   };
-  encoderCache.set(ffmpeg, features);
+  encoderCache.set(key, features);
   return features;
 }
 
@@ -634,7 +635,11 @@ export async function startCapture(options: CaptureOptions, internal: StartOptio
     let maxSeconds = options.maxSeconds;
     if (maxSeconds !== undefined) {
       const recordedSec = segments.reduce((n, s) => n + Math.max(0, s.videoMs ?? s.endedAt - s.startedAt), 0) / 1000;
-      maxSeconds = Math.max(0.1, maxSeconds - recordedSec);
+      const remaining = maxSeconds - recordedSec;
+      if (remaining <= 0) {
+        throw new Error("the recording has already reached maxSeconds");
+      }
+      maxSeconds = remaining;
     }
     const path = join(segmentDir(), `seg-${segments.length}.mp4`);
     const next = await launch(ffmpeg, { ...resumePlan, output: path, maxSeconds }, launchEnv);

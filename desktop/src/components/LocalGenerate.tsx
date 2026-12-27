@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-shell";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFormatter, useTranslations } from "use-intl";
 import { Icon, type IconName } from "./recorder/ui";
@@ -66,6 +66,15 @@ export function LocalGenerate({ id, directory, baseName, onSaved, onError }: Pro
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<"word" | "pdf" | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -105,7 +114,13 @@ export function LocalGenerate({ id, directory, baseName, onSaved, onError }: Pro
     try {
       await writeText(doc.markdown);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, 1600);
     } catch (err) {
       onError(String(err));
     }

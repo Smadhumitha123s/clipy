@@ -71,7 +71,7 @@ fn document_path(dir: &Path, doc_type: &str) -> Result<PathBuf> {
 }
 
 /// A frame the document may show: `frames/<name>.jpg` in this recording.
-fn is_frame_url(url: &str) -> bool {
+pub(super) fn is_frame_url(url: &str) -> bool {
     let Some(name) = url
         .strip_prefix("frames/")
         .and_then(|n| n.strip_suffix(".jpg"))

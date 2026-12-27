@@ -498,6 +498,7 @@ pub async fn save_local_recording_video(
             return Ok(None);
         };
         let bytes = export::copy_file(&src, &dest)?;
+        super::viewer::allow_saved_export_path(&dest);
         tracing::info!(bytes, "local recording video saved");
         Ok(Some(SavedFile { path: dest, bytes }))
     })
@@ -533,6 +534,7 @@ pub async fn export_local_recording_zip(
             return Ok(None);
         };
         let bytes = export::write_zip(&dir, &dest, &stem)?;
+        super::viewer::allow_saved_export_path(&dest);
         tracing::info!(bytes, "local recording exported as zip");
         Ok(Some(SavedFile { path: dest, bytes }))
     })

@@ -148,12 +148,22 @@ async function dir($: $): Promise<string> {
   return workDir
 }
 
+/** Login shells checked when clipy is not on PATH. */
+export function loginShells(platform: string, shellEnv = process.env.SHELL): string[] {
+  const candidates =
+    platform === 'macos'
+      ? ['/bin/zsh', '/bin/bash', '/bin/sh']
+      : [shellEnv && shellEnv.startsWith('/') ? shellEnv : '', '/bin/bash', '/bin/sh', '/bin/zsh']
+  return [...new Set(candidates.filter(Boolean))]
+}
+
 /** How to run clipy here: the configured command, PATH, or a login shell's PATH. */
 async function findCli($: $, options: PluginOptions): Promise<Cli | null> {
   if (cli) return cli
   const cwd = await dir($)
   const configured = String(options.clipyCommand ?? '').trim()
   const { platform } = await $.session.info()
+  const shells = loginShells(platform)
   const candidates: Array<(args: string[]) => string[]> = configured
     ? [args => [...splitCommand(configured), ...args]]
     : [
@@ -161,8 +171,8 @@ async function findCli($: $, options: PluginOptions): Promise<Cli | null> {
         ...(platform === 'windows'
           ? [(args: string[]) => ['cmd', '/c', 'clipy', ...args], (args: string[]) => ['cmd', '/c', 'npx', '-y', '@clipy/cli@0.26.0', ...args]]
           : [
-              (args: string[]) => ['/bin/zsh', '-lc', `clipy ${quote(args)}`],
-              (args: string[]) => ['/bin/zsh', '-lc', `npx -y @clipy/cli@0.26.0 ${quote(args)}`],
+              ...shells.map(shell => (args: string[]) => [shell, '-lc', `clipy ${quote(args)}`]),
+              ...shells.map(shell => (args: string[]) => [shell, '-lc', `npx -y @clipy/cli@0.26.0 ${quote(args)}`]),
             ]),
       ]
   for (const wrap of candidates) {
