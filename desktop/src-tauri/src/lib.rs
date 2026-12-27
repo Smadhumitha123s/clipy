@@ -1056,7 +1056,6 @@ pub fn run() {
                 shutdown::note_exit_code(*code);
                 if shutdown::defer_exit_for_work_in_flight(app, *code) {
                     api.prevent_exit();
-                } else {
                 }
             }
             // macOS sends Reopen when the user clicks the dock icon. We always

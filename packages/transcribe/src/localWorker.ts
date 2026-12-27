@@ -47,13 +47,26 @@ function send(msg: unknown): Promise<void> {
   });
 }
 
-function readPiece(fd: number, wav: WavRef, piece: Piece): Float32Array {
+/** @internal Exported for tests. */
+export function readPiece(
+  fd: number,
+  wav: WavRef,
+  piece: Piece,
+  read: typeof readSync = readSync,
+): Float32Array {
   const startSample = Math.max(0, Math.round(piece.startSec * wav.sampleRate));
   const startByte = Math.min(wav.dataBytes, startSample * 2);
   const endByte = Math.min(wav.dataBytes, Math.round((piece.startSec + piece.durSec) * wav.sampleRate) * 2);
   const len = Math.max(0, endByte - startByte) & ~1;
   const buf = Buffer.alloc(len);
-  if (len > 0) readSync(fd, buf, 0, len, wav.dataOffset + startByte);
+  let filled = 0;
+  while (filled < len) {
+    const bytesRead = read(fd, buf, filled, len - filled, wav.dataOffset + startByte + filled);
+    if (bytesRead === 0) {
+      throw new Error(`unexpected end of audio in ${wav.path}: read ${filled} of ${len} bytes`);
+    }
+    filled += bytesRead;
+  }
   const out = new Float32Array(len / 2);
   for (let i = 0; i < out.length; i++) out[i] = buf.readInt16LE(i * 2) / 32768;
   return out;

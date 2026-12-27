@@ -59,10 +59,11 @@ pub fn file_stem(requested: &str, fallback: &str) -> String {
     }
     let trimmed = out.trim_matches(|c: char| c == ' ' || c == '.').to_string();
     let upper = trimmed.to_ascii_uppercase();
-    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
-            && upper.len() == 4
-            && upper.as_bytes()[3].is_ascii_digit());
+    let stem_upper = upper.split('.').next().unwrap_or("");
+    let reserved = matches!(stem_upper, "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem_upper.starts_with("COM") || stem_upper.starts_with("LPT"))
+            && stem_upper.len() == 4
+            && matches!(stem_upper.as_bytes()[3], b'1'..=b'9'));
     if trimmed.is_empty() || reserved {
         fallback.to_string()
     } else {
@@ -250,7 +251,11 @@ mod tests {
         assert_eq!(file_stem("  a \n\t b  ", "x"), "a b");
         assert_eq!(file_stem("ends with dots...", "x"), "ends with dots");
         assert_eq!(file_stem("CON", "fallback"), "fallback");
+        assert_eq!(file_stem("CON.notes", "fallback"), "fallback");
+        assert_eq!(file_stem("nul.backup", "fallback"), "fallback");
         assert_eq!(file_stem("com1", "fallback"), "fallback");
+        assert_eq!(file_stem("com1.txt", "fallback"), "fallback");
+        assert_eq!(file_stem("com0", "fallback"), "com0");
         assert_eq!(file_stem("Common", "fallback"), "Common");
         assert_eq!(file_stem("..", "fallback"), "fallback");
         assert_eq!(

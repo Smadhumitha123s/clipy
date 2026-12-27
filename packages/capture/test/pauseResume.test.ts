@@ -98,4 +98,17 @@ describe.skipIf(process.platform === "win32")("maxSeconds across pause() and res
     // wall-clock spans instead makes the take look cut short.
     expect(result.warnings.filter((w) => /stopped early/.test(w))).toEqual([]);
   }, 30_000);
+
+  it("refuses to resume when recorded video has already reached maxSeconds", async () => {
+    const env = { ...baseEnv, FAKE_PROBE_DURATION: "10.000" };
+    const session = await startCapture({ source: "display:0", outPath: join(dir, "at-limit.mp4"), maxSeconds: 10, xDisplay: ":99" }, { env });
+    try {
+      await session.pause();
+      await expect(session.resume()).rejects.toThrow(/already reached maxSeconds/);
+      const calls = readFileSync(logPath, "utf8").trim().split("\n");
+      expect(calls).toHaveLength(1);
+    } finally {
+      await session.abort();
+    }
+  }, 30_000);
 });

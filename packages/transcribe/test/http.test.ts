@@ -1,7 +1,7 @@
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ProviderError, isTransientProviderError, joinUrl, request } from "../src/providers/http.js";
 
 /** A server that reads the whole upload, then answers with `status`. */
@@ -143,5 +143,32 @@ describe("isTransientProviderError", () => {
       expect(isTransientProviderError(new ProviderError("p", status))).toBe(false);
     }
     expect(isTransientProviderError(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("request error body cleanup", () => {
+  it("cancels unread response bodies on terminal errors and retryable responses", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const makeResponse = (status: number) =>
+      ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers(status === 429 ? { "retry-after": "0" } : undefined),
+        body: { cancel },
+      }) as unknown as Response;
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(makeResponse(429))
+      .mockResolvedValueOnce(makeResponse(500));
+    try {
+      await expect(request("test-provider", "https://example.invalid/upload", { method: "POST" })).rejects.toMatchObject({
+        status: 500,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(cancel).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

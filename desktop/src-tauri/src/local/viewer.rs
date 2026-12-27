@@ -6,8 +6,33 @@ use anyhow::{bail, Context, Result};
 use clipy_local_edition::transcript::NO_SPEECH_GAP;
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+
+const MAX_ALLOWED_EXPORT_PATHS: usize = 64;
+
+static ALLOWED_EXPORT_PATHS: Mutex<VecDeque<PathBuf>> = Mutex::new(VecDeque::new());
+
+/// Remembers a file written by a user Save dialog so `reveal_local_recording_file`
+/// can show it in the OS file manager without allowing arbitrary paths from IPC.
+pub(super) fn allow_saved_export_path(path: &Path) {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut allowed = ALLOWED_EXPORT_PATHS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    allowed.retain(|existing| existing != &canonical);
+    allowed.push_back(canonical);
+    while allowed.len() > MAX_ALLOWED_EXPORT_PATHS {
+        allowed.pop_front();
+    }
+}
+
+fn is_allowed_reveal_path(canonical: &Path, roots: &[PathBuf], exports: &[PathBuf]) -> bool {
+    roots.iter().any(|root| canonical.starts_with(root))
+        || exports.iter().any(|export| export == canonical)
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,11 +131,15 @@ pub(crate) fn read_in_dir(dir: &Path, id: &str) -> Result<LocalRecordingDto> {
         .flatten()
         .filter_map(|f| {
             let requested = f["timestampMs"].as_u64()?;
+            let rel = f["frame"].as_str()?;
+            if !super::documents::is_frame_url(rel) {
+                return None;
+            }
             Some(FrameDto {
                 timestamp_ms: requested,
                 frame_time_ms: f["frameTimeMs"].as_f64().unwrap_or(requested as f64).round() as u64,
                 reason: f["reason"].as_str().unwrap_or("").to_string(),
-                path: dir.join(f["frame"].as_str()?),
+                path: dir.join(rel),
             })
         })
         .collect();
@@ -213,8 +242,18 @@ pub async fn show_local_viewer(app: AppHandle, id: String) -> Result<(), String>
 #[cfg(windows)]
 pub(crate) fn explorer_select_arg(path: &Path) -> String {
     // Windows filenames cannot contain `"`, so quoting only the path keeps
-    // `/select,` unquoted without needing quote escaping.
-    format!("/select,\"{}\"", path.display())
+    // `/select,` unquoted without needing quote escaping. Strip the verbatim
+    // `\\?\` prefix returned by `canonicalize()` because Explorer rejects it.
+    let display = path.to_string_lossy();
+    let trimmed = if let Some(unc) = display.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else {
+        display
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&display)
+            .to_string()
+    };
+    format!("/select,\"{trimmed}\"")
 }
 
 #[cfg(windows)]
@@ -240,14 +279,39 @@ fn validate_reveal_file(path: &Path) -> std::io::Result<()> {
 }
 
 #[tauri::command]
-pub fn reveal_local_recording_file(path: PathBuf) -> Result<(), String> {
+pub fn reveal_local_recording_file(app: AppHandle, path: PathBuf) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    validate_reveal_file(&path).map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
-            crate::i18n::t("errors.recordingFileMissing")
+    let path = {
+        let canonical = std::fs::canonicalize(&path).map_err(|err| match err.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+                crate::i18n::t("errors.recordingFileMissing")
+            }
+            _ => crate::i18n::t("errors.revealRecordingFileFailed"),
+        })?;
+        let roots: Vec<PathBuf> = crate::recordings_location::local_roots(&app)
+            .into_iter()
+            .filter_map(|root| root.canonicalize().ok())
+            .collect();
+        let exports: Vec<PathBuf> = ALLOWED_EXPORT_PATHS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect();
+        if !is_allowed_reveal_path(&canonical, &roots, &exports) {
+            tracing::warn!(?canonical, "refused to reveal path outside recordings and exports");
+            return Err(crate::i18n::t("errors.revealRecordingFileFailed"));
         }
-        _ => crate::i18n::t("errors.revealRecordingFileFailed"),
-    })?;
+        validate_reveal_file(&canonical).map_err(|err| match err.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+                crate::i18n::t("errors.recordingFileMissing")
+            }
+            _ => crate::i18n::t("errors.revealRecordingFileFailed"),
+        })?;
+        canonical
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    let _ = app;
 
     #[cfg(target_os = "macos")]
     {
@@ -391,9 +455,12 @@ mod tests {
         write(&dir, "frames.json", json!([
             {"timestampMs": 1_000, "frameTimeMs": 1_033.4, "reason": "click", "frame": "frames/a.jpg"},
             {"timestampMs": 2_000, "reason": "rest", "frame": "frames/b.jpg"},
-            // Without a time or a file it cannot be shown, so it is left out.
+            // Without a time, a file, or a safe relative path it cannot be shown, so it is left out.
             {"reason": "click", "frame": "frames/c.jpg"},
             {"timestampMs": 3_000, "reason": "click"},
+            {"timestampMs": 4_000, "reason": "traversal", "frame": "../secret.jpg"},
+            {"timestampMs": 5_000, "reason": "absolute", "frame": "/etc/passwd"},
+            {"timestampMs": 6_000, "reason": "wrong-dir", "frame": "recording.mp4"},
         ]));
         write(&dir, "recording.cursor.json", json!({"events": [
             {"kind": "down"}, {"kind": "up"}, {"kind": "move"}, {"kind": "down"},
@@ -422,6 +489,18 @@ mod tests {
         assert_eq!(recording.click_count, 2);
         // When it was made, not when it was last processed.
         assert_eq!(recording.recorded_at_ms, 5_000);
+    }
+
+    #[test]
+    fn reveal_allowlist_accepts_only_roots_and_saved_exports() {
+        let root = PathBuf::from("/tmp/clipy/recordings");
+        let inside = root.join("abc/recording.arec");
+        let exported = PathBuf::from("/tmp/downloads/demo.mp4");
+        let outside = PathBuf::from("/etc/hosts");
+
+        assert!(is_allowed_reveal_path(&inside, &[root.clone()], &[]));
+        assert!(is_allowed_reveal_path(&exported, &[root.clone()], &[exported.clone()]));
+        assert!(!is_allowed_reveal_path(&outside, &[root], &[exported]));
     }
 
     #[test]
@@ -543,5 +622,12 @@ mod explorer_select_tests {
         let expected = r#"/select,"C:\Users\arpit\recording.arec""#;
         assert_eq!(explorer_select_arg(path), expected);
         assert_eq!(child_received_select_arg(path), expected);
+    }
+
+    #[test]
+    fn explorer_select_arg_strips_windows_verbatim_prefix() {
+        let path = Path::new(r"\\?\C:\Users\Jane Doe\My Recordings\recording.arec");
+        let expected = r#"/select,"C:\Users\Jane Doe\My Recordings\recording.arec""#;
+        assert_eq!(explorer_select_arg(path), expected);
     }
 }

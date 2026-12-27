@@ -194,8 +194,10 @@ async function send(provider: string, url: string, init: RequestInit, signal: Ab
     const sent = await sendOnce(provider, url, init, signal, options, encodedBody);
     const { res } = sent;
     if (res.ok) return sent;
+    const retryAfter = res.status === 429 || res.status === 503 ? retryAfterMs(res.headers.get("retry-after"), Date.now()) : 0;
+    await res.body?.cancel().catch(() => undefined);
     if (attempt === 2 || (res.status !== 429 && res.status !== 503)) throw new ProviderError(provider, res.status);
-    await sleep(retryAfterMs(res.headers.get("retry-after"), Date.now()), signal);
+    await sleep(retryAfter, signal);
   }
 }
 

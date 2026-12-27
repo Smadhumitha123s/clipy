@@ -17,10 +17,10 @@
 //! `start_mach` anchor. Recording.rs subtracts that anchor to compute
 //! encoder PTS in the encoder's native timebase.
 //!
-//! Phase B status: video + mic + loopback are wired up; window-source
-//! recording (HWND picker) is deliberately out of scope for the first
-//! Windows release — only display capture is supported. The UI source
-//! picker shows displays + an empty windows list on Windows.
+//! Displays and windows are enumerated for the source picker. Picked windows
+//! are tracked by generated ID in `WINDOW_REGISTRY` so stale handles never
+//! resolve to a different window, and minimized windows are restored before
+//! countdown or refused if they remain minimized.
 
 #![cfg(target_os = "windows")]
 #![allow(dead_code)]
@@ -77,7 +77,7 @@ fn window_registry() -> &'static StdMutex<std::collections::HashMap<u32, isize>>
 pub fn hwnd_for_source_id(id: u32) -> Option<isize> {
     window_registry()
         .lock()
-        .expect("window registry poisoned")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&id)
         .copied()
 }
@@ -480,7 +480,10 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         // queued before the first video frame still align (see macOS
         // `start_mach` logic).
         {
-            let mut anchor = self.started_at.lock().expect("anchor poisoned");
+            let mut anchor = self
+                .started_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if anchor.is_none() {
                 *anchor = Some(now);
             }
@@ -709,7 +712,7 @@ fn monitor_by_id(display_id: u32) -> Result<Monitor> {
     let monitors = Monitor::enumerate().map_err(|e| anyhow!("WGC Monitor::enumerate: {e:?}"))?;
     let key = display_registry()
         .lock()
-        .expect("display registry poisoned")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
         .map(|ids| ids.current.get(&display_id).cloned());
     match key {
@@ -830,7 +833,7 @@ impl ScreenCapturer {
                     monitors.iter().map(|m| m.device_name().ok()).collect();
                 let ids = display_registry()
                     .lock()
-                    .expect("display registry poisoned")
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .get_or_insert_with(DisplayIds::default)
                     .assign(&devices);
                 monitors
@@ -903,7 +906,9 @@ impl ScreenCapturer {
             }
             Err(err) => tracing::warn!("WGC Window::enumerate failed: {err:?}"),
         }
-        *window_registry().lock().expect("window registry poisoned") = registry;
+        *window_registry()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = registry;
 
         Ok(CaptureSourcesDto { displays, windows })
     }
@@ -1186,7 +1191,10 @@ fn wait_for_anchor(
 ) -> Option<Instant> {
     let start = Instant::now();
     while start.elapsed() < deadline {
-        if let Some(v) = *anchor.lock().expect("anchor poisoned") {
+        if let Some(v) = *anchor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
             return Some(v);
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
